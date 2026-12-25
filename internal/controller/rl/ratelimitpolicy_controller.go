@@ -106,16 +106,20 @@ func (r *RateLimitPolicyReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 
 	provisionErr := r.provision(ctx, &rlp)
 
-	if err := r.updateStatus(ctx, &rlp, provisionErr); err != nil {
-		if apierrors.IsConflict(err) && provisionErr == nil {
+	if statusErr := r.updateStatus(ctx, &rlp, provisionErr); statusErr != nil {
+		if apierrors.IsConflict(statusErr) && provisionErr == nil {
 			logf.FromContext(ctx).V(1).Info("status write conflicted, requeueing")
 			return ctrl.Result{RequeueAfter: time.Second}, nil
 		}
-		return ctrl.Result{}, errors.Join(provisionErr, err)
+		return ctrl.Result{}, errors.Join(provisionErr, statusErr)
 	}
 
-	// Returning the provisioning error requeues with backoff.
-	return ctrl.Result{}, provisionErr
+	if provisionErr != nil {
+		// Status is recorded; return the error to requeue with backoff.
+		return ctrl.Result{}, provisionErr
+	}
+
+	return ctrl.Result{}, nil
 }
 
 // provision brings the policy's children into line with its spec.
